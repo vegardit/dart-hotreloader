@@ -17,4 +17,4 @@ Before you make a substantial pull request, please file an issue and make sure s
 
 ## License
 
-By contributing your code, you agree to license your contribution under the [Apache License 2.0](LICENSE.txt).
+By contributing your code, you agree to license your contribution under the [Apache License 2.0](LICENSE).

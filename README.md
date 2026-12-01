@@ -1,7 +1,7 @@
 # hotreloader (Dart)
 
 [![Build Status](https://github.com/vegardit/dart-hotreloader/workflows/Build/badge.svg "GitHub Actions")](https://github.com/vegardit/dart-hotreloader/actions?query=workflow%3ABuild)
-[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE.txt)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Pub Package](https://img.shields.io/pub/v/hotreloader.svg)](https://pub.dev/packages/hotreloader)
 
 1. [What is it?](#what-is-it)
@@ -143,7 +143,7 @@ This project maintains a [changelog](CHANGELOG.md) and adheres to [Semantic Vers
 
 ## <a name="license"></a>License
 
-All files are released under the [Apache License 2.0](LICENSE.txt).
+All files are released under the [Apache License 2.0](LICENSE).
 
 Individual files contain the following tag instead of the full license text:
 ```
