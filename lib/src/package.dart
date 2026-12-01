@@ -3,6 +3,9 @@
  * SPDX-FileContributor: Serj Elokhin, RightbrainPro
  * SPDX-License-Identifier: Apache-2.0
  */
+/// Resolves the launched package and its dependencies from the isolate's package metadata.
+library;
+
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -195,9 +198,18 @@ class Package {
             final Object? jsonPackages = jsonValue['packages'];
             if (jsonPackages is List) {
               final graphPackages = jsonPackages.whereType<Map<String, dynamic>>().map(GraphPackage.fromJson);
-              final packageGraph = {for (final package in graphPackages) package.name: package.dependencies};
               final packageDict = {
                 for (final package in packages) package.name: package,
+              };
+              final packageGraph = {
+                for (final package in graphPackages)
+                  package.name: [
+                    ...package.dependencies,
+                    // Each workspace member can have dev dependencies of its own.
+                    // Only the launched package contributes local dev dependencies to the watch list.
+                    if (package.name == projectPackage.name)
+                      ...package.devDependencies.where((name) => packageDict[name]?.isPubCached == false),
+                  ],
               };
               dependencies = GraphPackage.collectDependencies(projectPackage.name, packageDict, packageGraph);
             } else {
@@ -267,17 +279,21 @@ typedef PackageGraph = Map<String, List<String>>;
 class GraphPackage {
   final String name;
   final List<String> dependencies;
+  final List<String> devDependencies;
 
   const GraphPackage({
     required this.name,
     required this.dependencies,
+    this.devDependencies = const [],
   });
 
   factory GraphPackage.fromJson(final Map<String, dynamic> jsonValue) {
     final Object? jsonDependencies = jsonValue['dependencies'];
+    final Object? jsonDevDependencies = jsonValue['devDependencies'];
     return GraphPackage(
       name: jsonValue['name'].toString(),
       dependencies: jsonDependencies is List ? jsonDependencies.whereType<String>().toList() : [],
+      devDependencies: jsonDevDependencies is List ? jsonDevDependencies.whereType<String>().toList() : [],
     );
   }
 

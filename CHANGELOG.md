@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keep watching explicitly included directories that link outside the package root
 - Use polling watchers in Docker containers with a private cgroup v2 namespace.
 - Refresh watched dependencies when pub creates a previously missing `package_graph.json`.
+- Watch local development dependencies of the launched package and their regular dependencies.
 - Run a programmatic `reloadCode()` after a running automatic reload instead of concurrently, which could fail with an internal VM error
 - Report unexpected automatic reload errors to the watcher's Dart zone and allow later reloads and `stop()` to finish.
 

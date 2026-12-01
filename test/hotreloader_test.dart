@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' as io;
 import 'dart:isolate';
 
@@ -68,6 +69,7 @@ Future<void> main() async {
   await testAutomaticReload('package_root_excluded', expectRoot: false, excludedPaths: {'./'});
   await _runDartTest('example', 'test/dependency_watch.dart');
   await testMissingPackageGraph();
+  await testDevDependencyGraph();
   if (io.Platform.isLinux) await testLinkedLib();
 
   log.info('*** ALL TESTS COMPLETED.***');
@@ -316,6 +318,48 @@ Future<void> testMissingPackageGraph() async {
         packageConfig: config.uri, args: ['--create-graph']);
   } finally {
     await metadata.delete(recursive: true);
+  }
+}
+
+Future<void> testDevDependencyGraph() async {
+  final temp = await io.Directory.systemTemp.createTemp('hotreloader-dev-deps-');
+  try {
+    // Package.init finds the launched package by comparing the script URI with the package URIs literally.
+    // The VM derives the script URI from the physical working directory, while the temp directory of macOS
+    // is reached through a symlink. Build every path from the physical location so both spellings agree.
+    final workspace = io.Directory(await temp.resolveSymbolicLinks());
+    final metadata = await io.Directory(p.join(workspace.path, '.dart_tool')).create();
+    final configUri = (await Isolate.packageConfig)!;
+    final config = jsonDecode(await io.File.fromUri(configUri).readAsString()) as Map<String, dynamic>;
+    final packages = (config['packages'] as List).cast<Map<String, dynamic>>();
+    // The copied config must still resolve the probe's imports from its new directory.
+    for (final package in packages) {
+      package['rootUri'] = configUri.resolve(package['rootUri'] as String).toString();
+    }
+    for (final name in ['app', 'helper', 'shared', 'helper_tool', 'tool_dep']) {
+      await io.Directory(p.join(workspace.path, name)).create();
+      packages.add({'name': name, 'rootUri': '../$name/', 'packageUri': 'lib/', 'languageVersion': '3.0'});
+    }
+    final configFile = await io.File(p.join(metadata.path, 'package_config.json')).writeAsString(jsonEncode(config));
+    await io.File(p.join(metadata.path, 'package_graph.json')).writeAsString(jsonEncode({
+      'roots': ['app', 'helper'],
+      'packages': [
+        {'name': 'app', 'dependencies': [], 'devDependencies': ['helper', 'path']},
+        {'name': 'helper', 'dependencies': ['shared'], 'devDependencies': ['helper_tool']},
+        {'name': 'shared', 'dependencies': []},
+        {'name': 'helper_tool', 'dependencies': []},
+        // The copied config resolves path from the pub cache. Only a local package below such a
+        // development dependency shows whether its dependency tree was followed.
+        {'name': 'path', 'dependencies': ['tool_dep']},
+        {'name': 'tool_dep', 'dependencies': []},
+      ],
+    }));
+    final app = p.join(workspace.path, 'app');
+    await io.File(p.join(app, 'pubspec.yaml')).writeAsString('name: app\n');
+    await io.File('test/watch_fixture.dart').copy(p.join(app, 'probe.dart'));
+    await _runDartTest(app, 'probe.dart', packageConfig: configFile.uri, args: ['--dev-dependencies']);
+  } finally {
+    await temp.delete(recursive: true);
   }
 }
 

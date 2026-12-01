@@ -71,8 +71,19 @@ Future<Set<String>> expectFileReload(final Directory parent, {final Set<String>?
   }
 }
 
-// The Linux test runs a copy of this entry point inside a disposable package with a linked lib.
-Future<void> main() async {
+// The test driver runs this entry point inside disposable packages.
+Future<void> main(final List<String> args) async {
+  if (args.contains('--dev-dependencies')) {
+    final workspace = Directory.current.parent;
+    final paths = await expectFileReload(Directory(p.join(workspace.path, 'helper')));
+    assert(watchersCovering(paths, Directory(p.join(workspace.path, 'shared'))) == 1,
+        'Expected coverage of the helper dependency: $paths');
+    assert(watchersCovering(paths, Directory(p.join(workspace.path, 'helper_tool'))) == 0,
+        'Unexpected coverage of the helper dev dependency: $paths');
+    assert(watchersCovering(paths, Directory(p.join(workspace.path, 'tool_dep'))) == 0,
+        'Unexpected coverage below a pub-cached dev dependency: $paths');
+    return;
+  }
   final paths = await expectFileReload(Directory('lib'));
   assert(watchersCovering(paths, Directory.current) == 1, 'Expected a package root watcher: $paths');
 }

@@ -88,7 +88,9 @@ class HotReloader {
    *
    * When [watchDependencies] is `true`, changes to package dependencies also trigger reload. This includes the
    * whole directory of the package containing the launched script, including Dart files outside of `bin`, `lib`,
-   * and `test`. When it is `false`, only those three directories are monitored for Dart source changes.
+   * and `test`. With a package graph, the watcher also follows the launched package's direct development
+   * dependencies outside the pub cache and their regular dependency trees.
+   * When [watchDependencies] is `false`, only those three directories are monitored for Dart source changes.
    *
    * [excludedPaths] removes paths from the calculated watch list before
    * watchers are created.
