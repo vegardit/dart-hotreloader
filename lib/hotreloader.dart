@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import 'dart:async';
+import 'dart:collection';
 import 'dart:io' as io;
 
 import 'package:hotreloader/src/package.dart';
@@ -83,23 +84,20 @@ class HotReloader {
    *
    * The [debounceInterval] specifies the minimum time between reloads; changes within this window are batched together.
    *
-   * When [watchDependencies] is `true`, changes to package dependencies also trigger reload (includes project root).
+   * When [watchDependencies] is `true`, changes to package dependencies also trigger reload. This includes the
+   * whole directory of the package containing the launched script, including Dart files outside of `bin`, `lib`,
+   * and `test`. When it is `false`, only those three directories are monitored for Dart source changes.
    *
    * [excludedPaths] removes paths from the calculated watch list before
    * watchers are created.
-   * [excludedPaths] are always relative to the project's root directory. If the
-   * project is a pub workspace, the `bin` folder of the package will be located
-   * in the `packages/<package>` folder. That means it should be specified like
-   * `packages/<package>/bin` in [excludedPaths], where `<package>` is the name
-   * of the package where the `HotReloader` is created. If the project consists
-   * of a single package, the `bin` directory lies in the project's root folder
-   * and should be specified like `bin` in [excludedPaths].
-   * Note: Only works on top-level paths; cannot exclude subdirectories of
-   * watched directories.
-   * Common uses:
-   * - Exclude default directories like `test` if not needed.
-   * - Exclude `./` to avoid watching the entire project root when [watchDependencies] is true.
-   * - Exclude sibling packages like `../other-package` from triggering reloads.
+   * Relative paths start at the project root (the workspace root in a pub workspace).
+   * A watched parent directory still reports changes anywhere below it.
+   *
+   * - In a standalone package, use `{'./', 'test'}` to watch `bin` and `lib` while skipping `test`
+   *   with [watchDependencies] enabled. This also drops coverage of nonstandard directories such as `routes`.
+   * - In a workspace, use the actual path of the launched package. For a member at `apps/api`,
+   *   the equivalent exclusions are `{'apps/api', 'apps/api/test'}`.
+   * - Exclude a sibling dependency with its project-relative path, such as `../other-package`.
    *
    * The [onBeforeReload] callback can veto reloads by returning `false`.
    *
@@ -171,17 +169,20 @@ For hot code reloading to function properly, Dart needs to be run from the root 
       log.warning('Failed to watch: unable to define the package uri.');
       return;
     }
-    final projectUri = Package.projectUri ?? packageUri;
-    final excludedPaths = (_excludedPaths ?? const {})
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .map(p.normalize)
-        .map(projectUri.resolve)
-        .map((e) => e.toFilePath())
-        .toSet();
+
+    // package:watcher 1.2.0 drops directory events when the input path ends with a separator.
+    String toPath(final Uri uri) => p.normalize(uri.toFilePath());
+
+    final packagePath = toPath(packageUri);
+    final projectPath = toPath(Package.projectUri ?? packageUri);
+    final excludedPaths = HashSet<String>(equals: p.equals, hashCode: p.hash);
+    for (final entry in _excludedPaths ?? const <String>{}) {
+      final path = entry.trim();
+      // Join filesystem paths so names containing '#' or '%' keep their literal meaning.
+      if (path.isNotEmpty) excludedPaths.add(p.normalize(p.join(projectPath, path)));
+    }
     final watchList = ['bin', 'lib', 'test']
-        .map(packageUri.resolve)
-        .map((e) => e.toFilePath())
+        .map((e) => p.join(packagePath, e))
         .whereIf(excludedPaths.isNotEmpty, (e) => !excludedPaths.contains(e))
         .toList();
 
@@ -195,16 +196,20 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     }
 
     if (_watchDependencies) {
+      // The package's own directory has always been watched together with its dependencies, since
+      // the package config lists it like any other package. Projects keeping sources outside of
+      // bin/lib/test (e.g. the routes directory of Dart Frog) rely on that. It must be added
+      // explicitly because a package is not part of its own dependency graph.
+      final dependencyPaths = [packagePath];
+
       final dependencies = Package.dependencies;
       if (dependencies == null) {
         log.warning('Failed to watch package dependencies: not defined.');
       } else {
-        dependencies
-            .where((e) => !e.isPubCached)
-            .whereIf(excludedPaths.isNotEmpty, (e) => !excludedPaths.contains(e.uri.toFilePath()))
-            .map((e) => e.uri.toFilePath())
-            .forEach(watchList.add);
+        dependencies.where((e) => !e.isPubCached).map((e) => toPath(e.uri)).forEach(dependencyPaths.add);
       }
+
+      dependencyPaths.whereIf(excludedPaths.isNotEmpty, (e) => !excludedPaths.contains(e)).forEach(watchList.add);
     }
 
     watchList.sort();
@@ -214,28 +219,25 @@ For hot code reloading to function properly, Dart needs to be run from the root 
 
     final watchers = <Watcher>[];
     for (final path in watchList) {
-      if (watchers.where((w) => path == w.path || p.isWithin(w.path, path)).isNotEmpty) {
+      if (watchers.any((watcher) => p.equals(watcher.path, path) || p.isWithin(watcher.path, path))) {
         log.fine('Skipped watching [$path] since parent path is already being watched');
         continue;
       }
 
       final fileType = io.FileSystemEntity.typeSync(path);
+      final Watcher watcher;
       if (fileType == io.FileSystemEntityType.file) {
-        watchers.add(isDockerized //
-                ? new PollingFileWatcher(path, pollingDelay: _debounceInterval) //
-                : new FileWatcher(path) //
-            );
-      } else if (fileType == io.FileSystemEntityType.notFound) {
-        watchers.add(new PollingDirectoryWatcher(path, pollingDelay: _debounceInterval));
+        watcher = isDockerized ? PollingFileWatcher(path, pollingDelay: _debounceInterval) : FileWatcher(path);
+      } else if (isDockerized || fileType == io.FileSystemEntityType.notFound) {
+        watcher = PollingDirectoryWatcher(path, pollingDelay: _debounceInterval);
       } else {
-        watchers.add(isDockerized
-            ? new PollingDirectoryWatcher(path, pollingDelay: _debounceInterval)
-            : new DirectoryWatcher(path));
+        watcher = DirectoryWatcher(path);
       }
+      log.config('Watching [$path] with [${watcher.runtimeType}]...');
+      watchers.add(watcher);
     }
 
     for (final watcher in watchers) {
-      log.config('Watching [${watcher.path}] with [${watcher.runtimeType}]...');
       final watchedStream = watcher.events //
           .debounceBuffer(_debounceInterval) //
           .listen(_onFilesModified);

@@ -1,0 +1,68 @@
+/*
+ * SPDX-FileCopyrightText: © Vegard IT GmbH (https://vegardit.com) and contributors
+ * SPDX-License-Identifier: Apache-2.0
+ */
+/// Observes watcher registration and file-triggered reloads in the package running the test.
+library;
+
+import 'dart:async';
+import 'dart:io';
+
+import 'package:hotreloader/hotreloader.dart' as hot;
+import 'package:logging/logging.dart';
+import 'package:path/path.dart' as p;
+
+Future<hot.HotReloader> startTestReloader(
+  final Set<String> watchPaths, {
+  final bool watchDependencies = true,
+  final Set<String>? excludedPaths,
+  final void Function(hot.AfterReloadContext)? onAfterReload,
+}) async {
+  if (!hot.log.isLoggable(Level.CONFIG)) Logger.root.level = Level.CONFIG;
+  final registration = RegExp(r'^Watching \[(.*)\] with \[');
+  final subscription = hot.log.onRecord.listen((record) {
+    final match = registration.firstMatch(record.message);
+    if (match != null) watchPaths.add(match.group(1)!);
+  });
+  try {
+    return await hot.HotReloader.create(
+      debounceInterval: Duration.zero,
+      watchDependencies: watchDependencies,
+      excludedPaths: excludedPaths,
+      onAfterReload: onAfterReload,
+    );
+  } finally {
+    await subscription.cancel();
+  }
+}
+
+bool hasFileEvent(final hot.AfterReloadContext ctx, final File file) =>
+    ctx.events?.any((event) => p.equals(event.path, file.absolute.path)) ?? false;
+
+int watchersCovering(final Set<String> paths, final Directory directory) {
+  final target = directory.absolute.path;
+  return paths.where((path) => p.equals(path, target) || p.isWithin(path, target)).length;
+}
+
+Future<Set<String>> expectFileReload(final Directory parent, {final Set<String>? excludedPaths}) async {
+  // Only this invocation owns the directory that teardown deletes.
+  final directory = await parent.createTemp('hotreloader-test-');
+  try {
+    final file = File(p.join(directory.path, 'fixture.dart'));
+    final reloaded = Completer<hot.HotReloadResult>();
+    final paths = <String>{};
+    final reloader = await startTestReloader(paths, excludedPaths: excludedPaths, onAfterReload: (ctx) {
+      if (!reloaded.isCompleted && hasFileEvent(ctx, file)) reloaded.complete(ctx.result);
+    });
+    try {
+      await file.writeAsString('// Hot reload fixture\n', flush: true);
+      final result = await reloaded.future.timeout(const Duration(seconds: 15));
+      assert(result == hot.HotReloadResult.Succeeded);
+      return paths;
+    } finally {
+      await reloader.stop();
+    }
+  } finally {
+    await directory.delete(recursive: true);
+  }
+}

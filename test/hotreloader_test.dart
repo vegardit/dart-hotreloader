@@ -3,6 +3,9 @@
  * SPDX-FileContributor: Sebastian Thomschke, Vegard IT GmbH
  * SPDX-License-Identifier: Apache-2.0
  */
+/// Exercises programmatic and filesystem-triggered hot reloads against the running Dart VM.
+library;
+
 import 'dart:async';
 import 'dart:io' as io;
 import 'dart:isolate';
@@ -11,6 +14,7 @@ import 'package:hotreloader/hotreloader.dart';
 import 'package:logging/logging.dart' as logging;
 
 import 'reloadable.dart' as reloadable;
+import 'watch_fixture.dart' as fixture;
 
 final log = new logging.Logger('hotreloader.test');
 
@@ -49,7 +53,11 @@ Future<void> main() async {
   HotReloader.logLevel = logging.Level.FINEST;
 
   await testProgrammaticReload();
-  await testAutomaticReload();
+  await testAutomaticReload('default', expectRoot: true);
+  await fixture.expectFileReload(io.Directory.current);
+  await testAutomaticReload('watchDependencies_disabled', expectRoot: false, watchDependencies: false);
+  await testAutomaticReload('package_root_excluded', expectRoot: false, excludedPaths: {'./'});
+  await _runDartTest('example', 'test/dependency_watch.dart');
 
   log.info('*** ALL TESTS COMPLETED.***');
   io.exit(0);
@@ -90,30 +98,56 @@ Future<void> testProgrammaticReload() async {
   }
 }
 
-Future<void> testAutomaticReload() async {
-  log.info('TEST: test_automatic_reload...');
+Future<void> testAutomaticReload(
+  final String name, {
+  required final bool expectRoot,
+  final bool watchDependencies = true,
+  final Set<String>? excludedPaths,
+}) async {
+  log.info('TEST: test_automatic_reload ($name)...');
 
+  final paths = <String>{};
+  final control = io.File('test/reloadable.dart');
   final reloaded = new Completer<void>();
-  final hotreloader = await HotReloader.create(
-    debounceInterval: Duration.zero, //
+  final hotreloader = await fixture.startTestReloader(
+    paths,
+    watchDependencies: watchDependencies,
+    excludedPaths: excludedPaths,
     onAfterReload: (ctx) {
-      if (!reloaded.isCompleted) reloaded.complete();
-    }
+      if (!reloaded.isCompleted && fixture.hasFileEvent(ctx, control)) reloaded.complete();
+    },
   );
 
   try {
+    // Registration is complete at startup. The order of later file events cannot prove an exclusion.
+    assert(fixture.watchersCovering(paths, io.Directory.current) == (expectRoot ? 1 : 0), 'Unexpected paths: $paths');
+    assert(fixture.watchersCovering(paths, control.parent) == 1,
+        'Expected exactly one watcher covering the control file: $paths');
     assert(reloadable.testfunc() == 'foo');
     await _writeReloadableDartFile("String testfunc() => 'bar';");
 
     // wait for automatic code reload
-    await reloaded.future;
+    await reloaded.future.timeout(const Duration(seconds: 15));
     assert(reloadable.testfunc() == 'bar');
   } finally {
-    // restore initial state
-    await _writeReloadableDartFile();
-    assert(await hotreloader.reloadCode() == HotReloadResult.Succeeded);
-    assert(reloadable.testfunc() == 'foo');
+    try {
+      await _writeReloadableDartFile();
+      assert(await hotreloader.reloadCode() == HotReloadResult.Succeeded);
+      assert(reloadable.testfunc() == 'foo');
+    } finally {
+      await hotreloader.stop();
+    }
+  }
+}
 
-    await hotreloader.stop();
+Future<void> _runDartTest(final String directory, final String script) async {
+  log.info('TEST: $script in [$directory]...');
+  final result = await io.Process.run(io.Platform.resolvedExecutable, [
+    '--enable-asserts',
+    '--enable-vm-service=0',
+    script,
+  ], workingDirectory: directory);
+  if (result.exitCode != 0) {
+    throw StateError('$script exited with ${result.exitCode}\n${result.stdout}\n${result.stderr}');
   }
 }
