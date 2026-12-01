@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Apply `excludedPaths` to local dependencies such as `../other-package`, including paths with different casing on Windows
 - Changes in local dependencies not being detected with `watcher` 1.2.0
 - Keep watching explicitly included directories that link outside the package root
+- Use polling watchers in Docker containers with a private cgroup v2 namespace.
 
 ## [4.4.0] - 2026-04-05
 

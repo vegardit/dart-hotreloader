@@ -11,6 +11,7 @@ import 'dart:io' as io;
 import 'dart:isolate';
 
 import 'package:hotreloader/hotreloader.dart';
+import 'package:hotreloader/src/util/docker.dart' as docker;
 import 'package:logging/logging.dart' as logging;
 import 'package:path/path.dart' as p;
 
@@ -53,6 +54,7 @@ Future<void> main() async {
 
   HotReloader.logLevel = logging.Level.FINEST;
 
+  await testDockerDetection();
   await testProgrammaticReload();
   await testAutomaticReload('default', expectRoot: true);
   await fixture.expectFileReload(io.Directory.current);
@@ -63,6 +65,25 @@ Future<void> main() async {
 
   log.info('*** ALL TESTS COMPLETED.***');
   io.exit(0);
+}
+
+Future<void> testDockerDetection() async {
+  final directory = await io.Directory.systemTemp.createTemp('hotreloader-docker-');
+  try {
+    final marker = io.File(p.join(directory.path, '.dockerenv'));
+    final cgroup = io.File(p.join(directory.path, 'cgroup'));
+    Future<bool> detected() => docker.hasDockerEnvironment(marker: marker, cgroup: cgroup);
+
+    assert(!await detected(), 'Missing Docker markers');
+    await cgroup.writeAsString('1:cpu:/docker/example\n');
+    assert(await detected(), 'Legacy Docker cgroup without .dockerenv');
+    await cgroup.writeAsString('0::/\n');
+    assert(!await detected(), 'A host cgroup root alone must not select polling');
+    await marker.create();
+    assert(await detected(), 'Docker with a private cgroup v2 namespace');
+  } finally {
+    await directory.delete(recursive: true);
+  }
 }
 
 Future<void> testProgrammaticReload() async {
