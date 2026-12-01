@@ -336,22 +336,25 @@ Future<void> testDevDependencyGraph() async {
     for (final package in packages) {
       package['rootUri'] = configUri.resolve(package['rootUri'] as String).toString();
     }
+    // Keep the type arguments on the map and the empty lists below. Newer analyzers call them redundant,
+    // but Dart 3.0.0 still enforces `implicit-dynamic: false` and CI analyzes the tests with it.
     for (final name in ['app', 'helper', 'shared', 'helper_tool', 'tool_dep']) {
       await io.Directory(p.join(workspace.path, name)).create();
-      packages.add({'name': name, 'rootUri': '../$name/', 'packageUri': 'lib/', 'languageVersion': '3.0'});
+      packages.add(
+          <String, dynamic>{'name': name, 'rootUri': '../$name/', 'packageUri': 'lib/', 'languageVersion': '3.0'});
     }
     final configFile = await io.File(p.join(metadata.path, 'package_config.json')).writeAsString(jsonEncode(config));
     await io.File(p.join(metadata.path, 'package_graph.json')).writeAsString(jsonEncode({
       'roots': ['app', 'helper'],
       'packages': [
-        {'name': 'app', 'dependencies': [], 'devDependencies': ['helper', 'path']},
+        {'name': 'app', 'dependencies': <String>[], 'devDependencies': ['helper', 'path']},
         {'name': 'helper', 'dependencies': ['shared'], 'devDependencies': ['helper_tool']},
-        {'name': 'shared', 'dependencies': []},
-        {'name': 'helper_tool', 'dependencies': []},
+        {'name': 'shared', 'dependencies': <String>[]},
+        {'name': 'helper_tool', 'dependencies': <String>[]},
         // The copied config resolves path from the pub cache. Only a local package below such a
         // development dependency shows whether its dependency tree was followed.
         {'name': 'path', 'dependencies': ['tool_dep']},
-        {'name': 'tool_dep', 'dependencies': []},
+        {'name': 'tool_dep', 'dependencies': <String>[]},
       ],
     }));
     final app = p.join(workspace.path, 'app');
