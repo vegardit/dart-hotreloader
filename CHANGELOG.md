@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - [#28](https://github.com/vegardit/dart-hotreloader/issues/28) Dart files outside of `bin`, `lib` and `test` (e.g. the `routes` directory of Dart Frog) not being watched anymore when `watchDependencies` is `true`
 - Apply `excludedPaths` to local dependencies such as `../other-package`, including paths with different casing on Windows
 - Changes in local dependencies not being detected with `watcher` 1.2.0
+- Keep watching explicitly included directories that link outside the package root
 
 ## [4.4.0] - 2026-04-05
 

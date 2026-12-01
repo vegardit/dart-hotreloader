@@ -219,7 +219,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
 
     final watchers = <Watcher>[];
     for (final path in watchList) {
-      if (watchers.any((watcher) => p.equals(watcher.path, path) || p.isWithin(watcher.path, path))) {
+      if (watchers.any((watcher) => _coversPath(watcher, path))) {
         log.fine('Skipped watching [$path] since parent path is already being watched');
         continue;
       }
@@ -238,13 +238,41 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     }
 
     for (final watcher in watchers) {
-      final watchedStream = watcher.events //
+      // Older native watchers can also follow a linked child. Only its direct watcher should forward those events.
+      final children = watchers.map((w) => w.path).where((path) => p.isWithin(watcher.path, path)).toList();
+      final events = children.isEmpty
+          ? watcher.events
+          : watcher.events.where((event) => !children.any((child) => _containsPath(child, event.path)));
+      final watchedStream = events //
           .debounceBuffer(_debounceInterval) //
           .listen(_onFilesModified);
       await watcher.ready;
       _watchedStreams.add(watchedStream);
     }
   }
+
+  static bool _coversPath(final Watcher watcher, final String path) {
+    final root = watcher.path;
+    if (p.equals(root, path)) return true;
+    if (!p.isWithin(root, path)) return false;
+    if (watcher is PollingDirectoryWatcher) return true;
+
+    // Modern native watchers do not descend through links. Check where the linked subtree actually lives.
+    for (var entry = path; !p.equals(entry, root); entry = p.dirname(entry)) {
+      if (!io.FileSystemEntity.isLinkSync(entry)) continue;
+      try {
+        final target = io.Link(entry).resolveSymbolicLinksSync();
+        final realRoot = io.Directory(root).resolveSymbolicLinksSync();
+        return _containsPath(realRoot, target);
+      } on io.FileSystemException catch (error) {
+        log.fine('Keeping a separate watch for [$path]: $error');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  static bool _containsPath(final String root, final String path) => p.equals(root, path) || p.isWithin(root, path);
 
   /**
    * reloads the code of all isolates

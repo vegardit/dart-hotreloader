@@ -66,3 +66,9 @@ Future<Set<String>> expectFileReload(final Directory parent, {final Set<String>?
     await directory.delete(recursive: true);
   }
 }
+
+// The Linux test runs a copy of this entry point inside a disposable package with a linked lib.
+Future<void> main() async {
+  final paths = await expectFileReload(Directory('lib'));
+  assert(watchersCovering(paths, Directory.current) == 1, 'Expected a package root watcher: $paths');
+}

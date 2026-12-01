@@ -12,6 +12,7 @@ import 'dart:isolate';
 
 import 'package:hotreloader/hotreloader.dart';
 import 'package:logging/logging.dart' as logging;
+import 'package:path/path.dart' as p;
 
 import 'reloadable.dart' as reloadable;
 import 'watch_fixture.dart' as fixture;
@@ -58,6 +59,7 @@ Future<void> main() async {
   await testAutomaticReload('watchDependencies_disabled', expectRoot: false, watchDependencies: false);
   await testAutomaticReload('package_root_excluded', expectRoot: false, excludedPaths: {'./'});
   await _runDartTest('example', 'test/dependency_watch.dart');
+  if (io.Platform.isLinux) await testLinkedLib();
 
   log.info('*** ALL TESTS COMPLETED.***');
   io.exit(0);
@@ -140,11 +142,27 @@ Future<void> testAutomaticReload(
   }
 }
 
-Future<void> _runDartTest(final String directory, final String script) async {
+Future<void> testLinkedLib() async {
+  final temp = await io.Directory.systemTemp.createTemp('hotreloader-linked-lib-');
+  try {
+    final app = await io.Directory(p.join(temp.path, 'app')).create();
+    final target = await io.Directory(p.join(temp.path, 'external')).create();
+    await io.Link(p.join(app.path, 'lib')).create(target.path);
+    await io.File(p.join(app.path, 'pubspec.yaml')).writeAsString('name: linked_lib_fixture\n');
+    await io.File('test/watch_fixture.dart').copy(p.join(app.path, 'probe.dart'));
+    // Reuse the resolved dependencies. Package.init finds this app by its entry point and pubspec.
+    await _runDartTest(app.path, 'probe.dart', packageConfig: await Isolate.packageConfig);
+  } finally {
+    await temp.delete(recursive: true);
+  }
+}
+
+Future<void> _runDartTest(final String directory, final String script, {final Uri? packageConfig}) async {
   log.info('TEST: $script in [$directory]...');
   final result = await io.Process.run(io.Platform.resolvedExecutable, [
     '--enable-asserts',
     '--enable-vm-service=0',
+    if (packageConfig != null) '--packages=$packageConfig',
     script,
   ], workingDirectory: directory);
   if (result.exitCode != 0) {
