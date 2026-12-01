@@ -171,7 +171,10 @@ Future<void> testLinkedLib() async {
     final target = await io.Directory(p.join(temp.path, 'external')).create();
     await io.Link(p.join(app.path, 'lib')).create(target.path);
     await io.File(p.join(app.path, 'pubspec.yaml')).writeAsString('name: linked_lib_fixture\n');
-    await io.File('test/watch_fixture.dart').copy(p.join(app.path, 'probe.dart'));
+    // The copy belongs to no package of the reused package config and would be compiled with the newest
+    // language version of the SDK, which rejects `final` parameters. Pin the language version of this package.
+    final probe = await io.File('test/watch_fixture.dart').readAsString();
+    await io.File(p.join(app.path, 'probe.dart')).writeAsString('// @dart=3.0\n$probe');
     // Reuse the resolved dependencies. Package.init finds this app by its entry point and pubspec.
     await _runDartTest(app.path, 'probe.dart', packageConfig: await Isolate.packageConfig);
   } finally {
