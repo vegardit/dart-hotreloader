@@ -61,6 +61,7 @@ Future<void> main() async {
   await testAutomaticReload('watchDependencies_disabled', expectRoot: false, watchDependencies: false);
   await testAutomaticReload('package_root_excluded', expectRoot: false, excludedPaths: {'./'});
   await _runDartTest('example', 'test/dependency_watch.dart');
+  await testMissingPackageGraph();
   if (io.Platform.isLinux) await testLinkedLib();
 
   log.info('*** ALL TESTS COMPLETED.***');
@@ -178,13 +179,32 @@ Future<void> testLinkedLib() async {
   }
 }
 
-Future<void> _runDartTest(final String directory, final String script, {final Uri? packageConfig}) async {
+Future<void> testMissingPackageGraph() async {
+  // A sibling of .dart_tool preserves the config's relative package URIs and leaves pub's files untouched.
+  final metadata = await io.Directory('example').absolute.createTemp('hotreloader-graph-');
+  try {
+    final config = await io.File('example/.dart_tool/package_config.json')
+        .copy(p.join(metadata.path, 'graph_test_config.json'));
+    await _runDartTest('example', 'test/dependency_watch.dart',
+        packageConfig: config.uri, args: ['--create-graph']);
+  } finally {
+    await metadata.delete(recursive: true);
+  }
+}
+
+Future<void> _runDartTest(
+  final String directory,
+  final String script, {
+  final Uri? packageConfig,
+  final List<String> args = const [],
+}) async {
   log.info('TEST: $script in [$directory]...');
   final result = await io.Process.run(io.Platform.resolvedExecutable, [
     '--enable-asserts',
     '--enable-vm-service=0',
     if (packageConfig != null) '--packages=$packageConfig',
     script,
+    ...args,
   ], workingDirectory: directory);
   if (result.exitCode != 0) {
     throw StateError('$script exited with ${result.exitCode}\n${result.stdout}\n${result.stderr}');

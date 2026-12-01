@@ -12,18 +12,22 @@ import 'package:hotreloader/hotreloader.dart' as hot;
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 
+StreamSubscription<LogRecord> recordWatchPaths(final Set<String> watchPaths) {
+  if (!hot.log.isLoggable(Level.CONFIG)) Logger.root.level = Level.CONFIG;
+  final registration = RegExp(r'^Watching \[(.*)\] with \[');
+  return hot.log.onRecord.listen((record) {
+    final match = registration.firstMatch(record.message);
+    if (match != null) watchPaths.add(match.group(1)!);
+  });
+}
+
 Future<hot.HotReloader> startTestReloader(
   final Set<String> watchPaths, {
   final bool watchDependencies = true,
   final Set<String>? excludedPaths,
   final void Function(hot.AfterReloadContext)? onAfterReload,
 }) async {
-  if (!hot.log.isLoggable(Level.CONFIG)) Logger.root.level = Level.CONFIG;
-  final registration = RegExp(r'^Watching \[(.*)\] with \[');
-  final subscription = hot.log.onRecord.listen((record) {
-    final match = registration.firstMatch(record.message);
-    if (match != null) watchPaths.add(match.group(1)!);
-  });
+  final subscription = recordWatchPaths(watchPaths);
   try {
     return await hot.HotReloader.create(
       debounceInterval: Duration.zero,

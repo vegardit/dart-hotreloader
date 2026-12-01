@@ -190,9 +190,9 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     if (configUri != null) {
       watchList.add(configUri.toFilePath());
     }
-    final graphUri = Package.graphUri;
-    if (graphUri != null) {
-      watchList.add(graphUri.toFilePath());
+    final graphPath = Package.graphUri?.toFilePath();
+    if (graphPath != null) {
+      watchList.add(graphPath);
     }
 
     if (_watchDependencies) {
@@ -218,6 +218,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     log.fine('isDockerized: [$isDockerized]');
 
     final watchers = <Watcher>[];
+    Stream<WatchEvent>? graphCreation;
     for (final path in watchList) {
       if (watchers.any((watcher) => _coversPath(watcher, path))) {
         log.fine('Skipped watching [$path] since parent path is already being watched');
@@ -225,6 +226,17 @@ For hot code reloading to function properly, Dart needs to be run from the root 
       }
 
       final fileType = io.FileSystemEntity.typeSync(path);
+      if (path == graphPath && fileType == io.FileSystemEntityType.notFound) {
+        // FileWatcher needs an existing file. Poll only the graph until its creation rebuilds the watch list.
+        // Older SDKs may never create it, so use a fixed interval even when reload debouncing is disabled.
+        final graph = io.File(path);
+        graphCreation = Stream<bool>.periodic(const Duration(seconds: 1), (_) => graph.existsSync())
+            .where((exists) => exists)
+            .take(1)
+            .map((_) => WatchEvent(ChangeType.ADD, path));
+        log.config('Waiting for package graph [$path] to be created...');
+        continue;
+      }
       final Watcher watcher;
       if (fileType == io.FileSystemEntityType.file) {
         watcher = isDockerized ? PollingFileWatcher(path, pollingDelay: _debounceInterval) : FileWatcher(path);
@@ -243,13 +255,15 @@ For hot code reloading to function properly, Dart needs to be run from the root 
       final events = children.isEmpty
           ? watcher.events
           : watcher.events.where((event) => !children.any((child) => _containsPath(child, event.path)));
-      final watchedStream = events //
-          .debounceBuffer(_debounceInterval) //
-          .listen(_onFilesModified);
+      final watchedStream = _subscribeToChanges(events);
       await watcher.ready;
       _watchedStreams.add(watchedStream);
     }
+    if (graphCreation != null && !_isStopping) _watchedStreams.add(_subscribeToChanges(graphCreation));
   }
+
+  StreamSubscription<List<WatchEvent>> _subscribeToChanges(final Stream<WatchEvent> events) =>
+      events.debounceBuffer(_debounceInterval).listen(_onFilesModified);
 
   static bool _coversPath(final Watcher watcher, final String path) {
     final root = watcher.path;

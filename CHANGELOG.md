@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Changes in local dependencies not being detected with `watcher` 1.2.0
 - Keep watching explicitly included directories that link outside the package root
 - Use polling watchers in Docker containers with a private cgroup v2 namespace.
+- Refresh watched dependencies when pub creates a previously missing `package_graph.json`.
+
 
 ## [4.4.0] - 2026-04-05
 
