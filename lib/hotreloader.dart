@@ -81,6 +81,8 @@ class HotReloader {
    * and automatically triggers hot reload when Dart files are modified.
    *
    * Set [automaticReload] to `false` to require manual reload via [reloadCode].
+   * An unexpected exception during an automatic reload is reported to the [Zone] that registered the watcher.
+   * Exceptions during a programmatic reload complete the future returned by [reloadCode] with an error.
    *
    * The [debounceInterval] specifies the minimum time between reloads; changes within this window are batched together.
    *
@@ -139,7 +141,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
   final bool _watchDependencies;
   final Set<String>? _excludedPaths;
   bool _isStopping = false;
-  Future<void> _pendingAutomaticReload = Future<void>.value();
+  Future<void> _pendingReload = Future<void>.value();
   final _watchedStreams = <StreamSubscription<List<WatchEvent>>>{};
   final vms.VmService _vmService;
 
@@ -386,12 +388,12 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     }
   }
 
-  Future<void> _onFilesModified(final List<WatchEvent> changes) {
-    if (_isStopping) return Future<void>.value();
+  void _onFilesModified(final List<WatchEvent> changes) {
+    if (_isStopping) return;
 
     final configPaths = {Package.configUri?.toFilePath(), Package.graphUri?.toFilePath()};
     changes.retainWhere((ev) => ev.path.endsWith('.dart') || configPaths.contains(io.File(ev.path).absolute.path));
-    if (changes.isEmpty) return Future<void>.value();
+    if (changes.isEmpty) return;
 
     for (final event in changes) {
       log.info('Change detected: type=[${event.type}] path=[${event.path}]');
@@ -401,16 +403,29 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     // Buffered watcher callbacks can still arrive while stop() is tearing down on
     // slower machines. Drain them in order so the VM service stays alive until the
     // last accepted automatic reload has finished.
-    final previousAutomaticReload = _pendingAutomaticReload;
-    return _pendingAutomaticReload = () async {
-      try {
-        await previousAutomaticReload;
-      } catch (_) {
-        // Keep later reloads flowing even if an earlier callback failed.
-      }
+    unawaited(_enqueueReload(() async {
       if (_isStopping) return;
       await _reloadCode(changes, false);
-    }();
+    }));
+  }
+
+  /**
+   * Runs [reload] once all previously requested reloads have finished.
+   *
+   * The VM can answer a reload request that overlaps with a running one with an internal error,
+   * e.g. when [reloadCode] is called right after a file change that triggers an automatic reload.
+   */
+  Future<T> _enqueueReload<T>(final Future<T> Function() reload) async {
+    final previous = _pendingReload;
+    final finished = Completer<void>();
+    _pendingReload = finished.future;
+    try {
+      await previous;
+      return await reload();
+    } finally {
+      // Only the operation's caller or watcher zone owns its error. Other error zones and stop() can await success.
+      finished.complete();
+    }
   }
 
   bool get isWatching => _watchedStreams.isNotEmpty;
@@ -420,9 +435,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
    *
    * @param force: indicates that code from all source files should be reloaded regardless of their modification time.
    */
-  Future<HotReloadResult> reloadCode({final bool force = false}) {
-    return _reloadCode(null, force);
-  }
+  Future<HotReloadResult> reloadCode({final bool force = false}) => _enqueueReload(() => _reloadCode(null, force));
 
   /**
    * Stops watching for changes on the file system and dispose the [HotReloader].
@@ -433,7 +446,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
   Future<void> stop() async {
     _isStopping = true;
     await _stopWatching();
-    await _pendingAutomaticReload;
+    await _pendingReload;
     await _vmService.dispose();
   }
 }

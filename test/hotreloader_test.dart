@@ -14,6 +14,7 @@ import 'package:hotreloader/hotreloader.dart';
 import 'package:hotreloader/src/util/docker.dart' as docker;
 import 'package:logging/logging.dart' as logging;
 import 'package:path/path.dart' as p;
+import 'package:vm_service/vm_service.dart' show RPCError;
 
 import 'reloadable.dart' as reloadable;
 import 'watch_fixture.dart' as fixture;
@@ -56,6 +57,11 @@ Future<void> main() async {
 
   await testDockerDetection();
   await testProgrammaticReload();
+  await testOverlappingReloads();
+  await testUnawaitedReloadFailure();
+  for (final next in _AfterFailure.values) {
+    await _testAutomaticReloadFailure(next);
+  }
   await testAutomaticReload('default', expectRoot: true);
   await fixture.expectFileReload(io.Directory.current);
   await testAutomaticReload('watchDependencies_disabled', expectRoot: false, watchDependencies: false);
@@ -119,6 +125,124 @@ Future<void> testProgrammaticReload() async {
     assert(reloadable.testfunc() == 'foo');
 
     await hotreloader.stop();
+  }
+}
+
+/// A reload requested while another one is still running, e.g. a programmatic reload right after
+/// a file change, must wait for it. The VM occasionally answers overlapping reload requests with
+/// an internal error, which is too rare to assert on directly, so the order of the callbacks is checked.
+Future<void> testOverlappingReloads() async {
+  log.info('TEST: test_overlapping_reloads...');
+
+  final callbacks = <String>[];
+  final hotreloader = await HotReloader.create(
+    automaticReload: false,
+    onBeforeReload: (ctx) {
+      callbacks.add('before');
+      return true;
+    },
+    onAfterReload: (ctx) => callbacks.add('after'),
+  );
+  try {
+    await _writeReloadableDartFile("String testfunc() => 'bar';");
+    final results = await Future.wait([hotreloader.reloadCode(), hotreloader.reloadCode()]);
+    assert(results.every((result) => result == HotReloadResult.Succeeded), 'Unexpected results: $results');
+    assert(callbacks.join(',') == 'before,after,before,after', 'Reloads overlapped: $callbacks');
+    assert(reloadable.testfunc() == 'bar');
+  } finally {
+    try {
+      await _writeReloadableDartFile();
+      assert(await hotreloader.reloadCode() == HotReloadResult.Succeeded);
+      assert(reloadable.testfunc() == 'foo');
+    } finally {
+      await hotreloader.stop();
+    }
+  }
+}
+
+/// A caller that does not await [HotReloader.reloadCode] must still learn about a failed reload
+/// through the error handler of its zone.
+Future<void> testUnawaitedReloadFailure() async {
+  log.info('TEST: test_unawaited_reload_failure...');
+
+  final hotreloader = await HotReloader.create(automaticReload: false);
+  // reloading fails after the VM service connection has been disposed
+  await hotreloader.stop();
+
+  final errors = <Object>[];
+  await runZonedGuarded(() async {
+    unawaited(hotreloader.reloadCode());
+    await Future<void>.delayed(const Duration(seconds: 1));
+  }, (error, stack) => errors.add(error));
+  assert(errors.length == 1, 'Expected the failed reload to be reported once: $errors');
+}
+
+enum _AfterFailure { sameZoneReload, crossZoneReload, stop }
+
+Future<void> _testAutomaticReloadFailure(final _AfterFailure next) async {
+  log.info('TEST: test_automatic_reload_failure (${next.name})...');
+  const timeout = Duration(seconds: 15);
+  final parentZone = Zone.current;
+  final failure = StateError('automatic reload failed');
+  final errors = <Object>[];
+  final directory = await io.Directory('test').absolute.createTemp('hotreloader-failure-');
+  final trigger = io.File(p.join(directory.path, 'trigger.dart'));
+
+  Future<void> exercise() async {
+    // Removing an existing file produces one event, so another automatic reload cannot replace the failed one.
+    await trigger.writeAsString('// Watcher fixture\n');
+    final triggered = Completer<void>();
+    late final Future<HotReloadResult> successor;
+    late final HotReloader reloader;
+    reloader = await HotReloader.create(
+      watchDependencies: false,
+      debounceInterval: Duration.zero,
+      onBeforeReload: (ctx) {
+        final event = ctx.event;
+        if (event == null) return true;
+        if (!p.equals(event.path, trigger.path) || triggered.isCompleted) return false;
+        if (next != _AfterFailure.stop) {
+          final caller = next == _AfterFailure.crossZoneReload ? parentZone : Zone.current;
+          successor = caller.run(() => reloader.reloadCode());
+        }
+        triggered.complete();
+        throw failure;
+      },
+    );
+    try {
+      await trigger.delete();
+      await triggered.future.timeout(timeout);
+      if (next != _AfterFailure.stop) {
+        final result = await successor.timeout(timeout);
+        assert(result == HotReloadResult.Succeeded, 'Queued reload returned $result');
+      }
+    } finally {
+      await reloader.stop().timeout(timeout);
+    }
+
+    if (next == _AfterFailure.stop) {
+      try {
+        await reloader.reloadCode().timeout(timeout);
+      } catch (error) {
+        // Older vm_service clients write to the closed WebSocket.
+        if (error is StateError && error.message == 'StreamSink is closed') return;
+        if (error is RPCError && error.message == 'Service connection disposed') return;
+        rethrow;
+      }
+      throw StateError('The VM service still accepts requests after stop()');
+    }
+  }
+
+  try {
+    // Forward test failures to the driver. Only unhandled watcher errors belong in the zone's error list.
+    final done = Completer<void>();
+    runZonedGuarded(() {
+      unawaited(exercise().then(done.complete, onError: done.completeError));
+    }, (error, stack) => errors.add(error));
+    await done.future;
+    assert(errors.length == 1 && identical(errors.single, failure), 'Expected only the watcher failure: $errors');
+  } finally {
+    await directory.delete(recursive: true);
   }
 }
 
