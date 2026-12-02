@@ -58,7 +58,16 @@ class AfterReloadContext {
   final Map<vms.IsolateRef, vms.ReloadReport> reloadReports;
   final HotReloadResult result;
 
-  AfterReloadContext(this.events, this.reloadReports, this.result);
+  /**
+   * Time spent reloading the isolates, including the `onBeforeReload` checks.
+   *
+   * Excludes the debounce interval, waiting for earlier reloads, re-registering watchers after a package
+   * config change and the `onAfterReload` callback.
+   * A context created outside of [HotReloader] defaults to [Duration.zero].
+   */
+  final Duration duration;
+
+  AfterReloadContext(this.events, this.reloadReports, this.result, {this.duration = Duration.zero});
 }
 
 /**
@@ -300,6 +309,7 @@ For hot code reloading to function properly, Dart needs to be run from the root 
     final bool force,
   ) async {
     log.info('Hot-reloading code...');
+    final stopwatch = Stopwatch()..start();
 
     final configPaths = {Package.configUri?.toFilePath(), Package.graphUri?.toFilePath()};
     final isConfigFileChanged =
@@ -350,34 +360,42 @@ For hot code reloading to function properly, Dart needs to be run from the root 
         log.warning('Failed to reload code of isolate [${isolateRef.name}]: $ex');
       }
     }
+    // Re-registering watchers below sets up file watching and is not part of the reload.
+    final duration = (stopwatch..stop()).elapsed;
+    final elapsed = '${duration.inMilliseconds}ms';
 
     if (isConfigFileChanged && !_isStopping) {
       await _registerWatchers();
     }
 
+    // The isolate running main() is always listed with an ID and cannot be collected while the program runs,
+    // so no reports means the listener vetoed it.
     if (reloadReports.isEmpty) {
       log.info('Hot-reloading code skipped because of listener veto.');
       return HotReloadResult.Skipped;
     }
 
+    HotReloadResult notifyAfterReload(final HotReloadResult result) {
+      _onAfterReload?.call(new AfterReloadContext(changes, reloadReports, result, duration: duration));
+      return result;
+    }
+
     if (failedReloadReports.isEmpty) {
-      log.info('Hot-reloading code succeeded.');
-      _onAfterReload?.call(new AfterReloadContext(changes, reloadReports, HotReloadResult.Succeeded));
-      return HotReloadResult.Succeeded;
+      log.info('Hot-reloading code succeeded in $elapsed.');
+      return notifyAfterReload(HotReloadResult.Succeeded);
     }
 
     if (failedReloadReports.length == reloadReports.length) {
       //{type:ReloadReport,success:false,notices:[{type:ReasonForCancelling,message:"lib/src/config.dart:32:1: Error: Expected ';' after this."}]}
-      log.severe('Hot-reloading code failed:\n ${failedReloadReports.values.first.json?['notices'][0]['message']}');
-      _onAfterReload?.call(new AfterReloadContext(changes, reloadReports, HotReloadResult.Failed));
-      return HotReloadResult.Failed;
+      log.severe('Hot-reloading code failed after $elapsed:\n'
+          ' ${failedReloadReports.values.first.json?['notices'][0]['message']}');
+      return notifyAfterReload(HotReloadResult.Failed);
     }
 
     final failedIsolates = failedReloadReports.keys.map((i) => '${i.name}@${i.number}').join(',');
-    log.severe(
-        'Hot-reloading code failed for some isolates [$failedIsolates]:\n ${failedReloadReports.values.first.json?['notices'][0]['message']}');
-    _onAfterReload?.call(new AfterReloadContext(changes, reloadReports, HotReloadResult.PartiallySucceeded));
-    return HotReloadResult.PartiallySucceeded;
+    log.severe('Hot-reloading code failed for some isolates [$failedIsolates] after $elapsed:\n'
+        ' ${failedReloadReports.values.first.json?['notices'][0]['message']}');
+    return notifyAfterReload(HotReloadResult.PartiallySucceeded);
   }
 
   Future<void> _stopWatching() async {

@@ -98,17 +98,24 @@ Future<void> testDockerDetection() async {
 Future<void> testProgrammaticReload() async {
   log.info('TEST: test_programmatic_reload...');
 
+  // The before-reload listener runs inside the measured interval. Blocking it during the first reload for
+  // longer than a reload usually takes gives the reported duration a lower bound that a timer started after
+  // the listener would miss, unless the reload itself took that long.
+  const listenerDelay = Duration(seconds: 1);
   var callbacksTriggered = 0;
+  Duration? reloadDuration;
   final hotreloader = await HotReloader.create(
     automaticReload: false,
     // ignore: avoid_redundant_argument_values
     debounceInterval: Duration.zero, //
     onBeforeReload: (ctx) {
       callbacksTriggered++;
+      if (reloadDuration == null) io.sleep(listenerDelay);
       return true;
     },
     onAfterReload: (ctx) {
       callbacksTriggered++;
+      reloadDuration = ctx.duration;
     }
   );
 
@@ -120,6 +127,7 @@ Future<void> testProgrammaticReload() async {
     assert(await hotreloader.reloadCode() == HotReloadResult.Succeeded);
     assert(reloadable.testfunc() == 'bar');
     assert(callbacksTriggered == 2);
+    assert((reloadDuration ?? Duration.zero) >= listenerDelay, 'Unexpected reload duration: $reloadDuration');
   } finally {
     // restore initial state
     await _writeReloadableDartFile();

@@ -44,7 +44,7 @@ getSystemInfo(): Date: 2020-04-09 12:33:55.901058 | Counter: 1 | Dummy Lib Versi
     getSystemInfo(): Date: 2020-04-09 12:35:42.121742 | Counter: 15 | Dummy Lib Version: v1
     2020-04-09 12:35:42.134138 INFO [main] hotreloader: Change detected: type=[modify] path=[D:\dart-hotreloader\example\lib\src\utils.dart]
     2020-04-09 12:35:42.136124 INFO [main] hotreloader: Hot-reloading code...
-    2020-04-09 12:35:42.582558 INFO [main] hotreloader: Hot-reloading code succeeded.
+    2020-04-09 12:35:42.582558 INFO [main] hotreloader: Hot-reloading code succeeded in 446ms.
     getSystemInfo(): Date: 2020-04-09 12:35:43.124141 | Counter: 16 | Dummy Lib Version: v1 | Hello!!
     getSystemInfo(): Date: 2020-04-09 12:35:44.125226 | Counter: 17 | Dummy Lib Version: v1 | Hello!!
     ...
@@ -60,7 +60,7 @@ getSystemInfo(): Date: 2020-04-09 12:33:55.901058 | Counter: 1 | Dummy Lib Versi
     getSystemInfo(): Date: 2020-04-09 12:3/:30.178587 | Counter: 46 | Dummy Lib Version: v1 | Hello!!
     2020-04-09 12:37:30.701152 INFO [main] hotreloader: Change detected: type=[modify] path=[D:\dart-hotreloader\example\dummylib_v1\lib\dummylib.dart]
     2020-04-09 12:37:30.702641 INFO [main] hotreloader: Hot-reloading code...
-    2020-04-09 12:37:31.158463 INFO [main] hotreloader: Hot-reloading code succeeded.
+    2020-04-09 12:37:31.158463 INFO [main] hotreloader: Hot-reloading code succeeded in 456ms.
     getSystemInfo(): Date: 2020-04-09 12:37:31.181965 | Counter: 47 | Dummy Lib Version: v1-CHANGED! | Hello!!
     getSystemInfo(): Date: 2020-04-09 12:37:32.182957 | Counter: 48 | Dummy Lib Version: v1-CHANGED! | Hello!!
     getSystemInfo(): Date: 2020-04-09 12:37:33.186126 | Counter: 49 | Dummy Lib Version: v1-CHANGED! | Hello!!
@@ -94,7 +94,7 @@ getSystemInfo(): Date: 2020-04-09 12:33:55.901058 | Counter: 1 | Dummy Lib Versi
     2020-04-09 12:39:35.788016 CONFIG [main] hotreloader: Watching [D:\dart-hotreloader\example\lib] with [WindowsDirectoryWatcher]...
     2020-04-09 12:39:35.789504 CONFIG [main] hotreloader: Watching [D:\dart-hotreloader\example\test] with [PollingDirectoryWatcher]...
     2020-04-09 12:39:35.791488 CONFIG [main] hotreloader: Watching [D:\dart-hotreloader\lib] with [WindowsDirectoryWatcher]...
-    2020-04-09 12:39:35.792892 INFO [main] hotreloader: Hot-reloading code succeeded.
+    2020-04-09 12:39:35.792892 INFO [main] hotreloader: Hot-reloading code succeeded in 440ms.
     getSystemInfo(): Date: 2020-04-09 12:39:36.766006 | Counter: 64 | Dummy Lib Version: v2 | Hello!!
     getSystemInfo(): Date: 2020-04-09 12:39:37.768430 | Counter: 65 | Dummy Lib Version: v2 | Hello!!
     ...

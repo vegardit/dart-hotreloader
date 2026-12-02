@@ -56,7 +56,7 @@ hotreloader 1.x-2.x requires [Dart SDK](https://dart.dev/resources/language/evol
      // ... your other code
 
      // cleanup
-     reloader.stop();
+     await reloader.stop();
    }
    ```
 
@@ -79,8 +79,8 @@ Future<void> main(List<String> args) async {
     debounceInterval: Duration(seconds: 2), // wait up to 2 seconds after file change before reloading
     onBeforeReload: (ctx) =>
       ctx.isolate.name != 'foobar' && // never reload the isolate named 'foobar'
-      ctx.event?.path.contains('/mymodel/')) ?? true, // only perform reload when dart files under ../mymodel/ are changed
-    onAfterReload: (ctx) => print('Hot-reload result: ${ctx.result}')
+      (ctx.event?.path.contains('/mymodel/') ?? true), // only perform reload when dart files under ../mymodel/ are changed
+    onAfterReload: (ctx) => print('Hot-reload result: ${ctx.result} in ${ctx.duration.inMilliseconds}ms')
   );
 
   // ... your other code
@@ -90,7 +90,7 @@ Future<void> main(List<String> args) async {
   // ... your other code
 
   // cleanup
-  reloader.stop();
+  await reloader.stop();
 }
 ```
 
@@ -123,7 +123,7 @@ Future<void> main() async {
   // ... your other code
 
   // cleanup
-  reloader.stop();
+  await reloader.stop();
 }
 ```
 

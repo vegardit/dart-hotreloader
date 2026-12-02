@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `AfterReloadContext.duration` and the reload log messages report how long a hot reload took
+
 ### Fixed
 
 - [#28](https://github.com/vegardit/dart-hotreloader/issues/28) Dart files outside of `bin`, `lib` and `test` (e.g. the `routes` directory of Dart Frog) not being watched anymore when `watchDependencies` is `true`
