@@ -130,10 +130,21 @@ Future<void> main() async {
 
 ## <a name="alternatives"></a>Alternatives
 
-- https://pub.dev/packages/angel_hot (last update 05/2019)
-- https://pub.dev/packages/jaguar_hotreload (last update 02/2019)
-- https://pub.dev/packages/recharge (last update 04/2022)
-- https://pub.dev/packages/reloader (last update 01/2019)
+hotreloader is a framework-agnostic library that runs inside your process. It finds the directories to watch by itself
+(including local path dependencies and pub workspaces), debounces file changes and reloads all isolates.
+
+Other packages for hot reloading on the Dart VM (as of 12/2026):
+
+| Package | GitHub stars | Last release | Dart 3 | How it differs from hotreloader |
+|---|--:|---|---|---|
+| [angel3_hot](https://pub.dev/packages/angel3_hot) | [178](https://github.com/dart-backend/angel)¹ | 10/2026 | yes | Only for [Angel3](https://pub.dev/packages/angel3_framework) servers. You pass it a server factory and the paths to watch, and it starts the server for you. |
+| [angel_hot](https://pub.dev/packages/angel_hot) | [11](https://github.com/angel-dart-archive/hot) | 05/2019 | no | The predecessor of angel3_hot, for Angel 2 servers. Its repository is archived. |
+| [hmr](https://pub.dev/packages/hmr) | [4](https://github.com/LeadcodeDev/hmr) | 05/2026 | yes | A command-line runner, not a library: `hmr` starts your app as a child process, so your code needs no changes. It falls back to a full restart when a change cannot be hot reloaded. Watched files are set with globs in `pubspec.yaml`. |
+| [jaguar_hotreload](https://pub.dev/packages/jaguar_hotreload) | [9](https://github.com/Jaguar-dart/jaguar_hotreload) | 02/2019 | no | An in-process library, but every path, glob or package to watch must be registered by hand. |
+| [recharge](https://pub.dev/packages/recharge) | [51](https://github.com/ajinasokan/recharge) | 04/2022 | yes | An in-process library like hotreloader, but it watches a single directory you name, reloads only the first isolate and does not debounce changes. |
+| [reloader](https://pub.dev/packages/reloader) | [1](https://github.com/0xff00ff/reloader) | 01/2019 | no | A command-line runner that kills and restarts your program on every change instead of hot reloading it, so in-memory state is lost. |
+
+¹ Stars of the whole Angel3 monorepo, not just the hot reloading package.
 
 
 ## <a name="changelog"></a>Changelog / Version History
