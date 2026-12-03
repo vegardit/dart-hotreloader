@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+
+## [4.5.0] - 2026-12-03
+
 ### Added
 
 - `AfterReloadContext.duration` and the reload log messages report how long a hot reload took
